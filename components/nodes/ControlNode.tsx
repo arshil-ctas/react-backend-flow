@@ -96,7 +96,7 @@ const FIELD_LABELS: Record<string, string> = {
 export function ControlNode({ id, data, selected }: NodeProps) {
     const nodeData = data as ControlNodeData;
     const { updateNodeData } = useEditorStore();
-    const cfg = CONTROL_CONFIG[nodeData.controlType];
+    const cfg = CONTROL_CONFIG[nodeData.controlType] ?? CONTROL_CONFIG.if;
 
     return (
         <div style={{

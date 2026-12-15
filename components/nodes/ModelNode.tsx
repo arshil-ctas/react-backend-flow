@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { memo, useState } from 'react';
 import { Handle, Position, NodeProps } from '@xyflow/react';
 import type { ModelNodeData, ModelField, FieldType } from '../../types';
 import { useEditorStore } from '../../store/editor';
@@ -50,17 +50,47 @@ type FieldRowProps = {
 function FieldRow({ field, onUpdate, onDelete, allModels }: FieldRowProps) {
     const [expanded, setExpanded] = useState(false);
     const color = FIELD_TYPE_COLORS[field.type];
+    const hasRef = !!field.options?.ref;
+    const isTarget = field.name === '_id' || !!field.isIdentity || !!field.options?.unique;
+    // Allow dragging a relation from any field (ERD-style attribute links)
+    const showSource = true;
+    const showTarget = true;
 
     return (
         <div className="field-row">
+            {/* Incoming attribute handle (left) */}
+            {showTarget && (
+                <Handle
+                    type="target"
+                    position={Position.Left}
+                    id={`in-${field.name}`}
+                    title={`Connect to ${field.name}`}
+                    style={{
+                        left: -5,
+                        top: 16,
+                        background: isTarget ? '#fbbf24' : '#52525b',
+                        width: isTarget ? 9 : 7,
+                        height: isTarget ? 9 : 7,
+                        border: '2px solid #18181b',
+                        opacity: isTarget ? 1 : 0.55,
+                    }}
+                />
+            )}
+
             <div
                 className="field-main"
                 onClick={() => setExpanded((e) => !e)}
             >
-                {/* Identity indicator */}
+                {/* Identity / FK indicators */}
                 {field.isIdentity && (
-                    <span className="identity-badge" title="Identity field">
+                    <span className="identity-badge" title="Identity / PK">
                         <Fingerprint size={9} />
+                        <span className="pk-tag">PK</span>
+                    </span>
+                )}
+                {hasRef && (
+                    <span className="fk-badge" title={`FK → ${field.options.ref}`}>
+                        FK
                     </span>
                 )}
 
@@ -173,24 +203,30 @@ function FieldRow({ field, onUpdate, onDelete, allModels }: FieldRowProps) {
                 </div>
             )}
 
-            {/* Handle for relation drawing — only on ObjectId fields */}
-            {field.type === 'ObjectId' && (
+            {/* Outgoing attribute handle (right) — drag to another field */}
+            {showSource && (
                 <Handle
                     type="source"
                     position={Position.Right}
-                    id={`field-${field.id}`}
+                    id={`out-${field.name}`}
+                    title={`Link from ${field.name}`}
                     style={{
-                        right: -6,
-                        background: color,
-                        width: 8,
-                        height: 8,
+                        right: -5,
+                        top: 16,
+                        background: hasRef ? '#38bdf8' : color,
+                        width: hasRef ? 10 : 8,
+                        height: hasRef ? 10 : 8,
                         border: '2px solid #18181b',
+                        opacity: hasRef ? 1 : 0.7,
                     }}
                 />
             )}
 
             <style>{`
-        .field-row { border-bottom: 1px solid rgba(255,255,255,0.04); }
+        .field-row {
+          position: relative;
+          border-bottom: 1px solid rgba(255,255,255,0.04);
+        }
         .field-main {
           display: flex; align-items: center; gap: 5px;
           padding: 6px 8px; cursor: pointer;
@@ -198,8 +234,20 @@ function FieldRow({ field, onUpdate, onDelete, allModels }: FieldRowProps) {
         }
         .field-main:hover { background: rgba(255,255,255,0.03); }
         .identity-badge {
-          color: #fbbf24; display: flex; align-items: center;
+          color: #fbbf24; display: flex; align-items: center; gap: 3px;
           flex-shrink: 0;
+        }
+        .pk-tag, .fk-badge {
+          font-size: 8px; font-weight: 800; letter-spacing: 0.04em;
+          padding: 1px 4px; border-radius: 3px; line-height: 1.2;
+        }
+        .pk-tag {
+          background: rgba(251,191,36,0.15); color: #fbbf24;
+          border: 1px solid rgba(251,191,36,0.3);
+        }
+        .fk-badge {
+          background: rgba(56,189,248,0.12); color: #38bdf8;
+          border: 1px solid rgba(56,189,248,0.3); flex-shrink: 0;
         }
         .field-name-input {
           flex: 1; min-width: 0;
@@ -243,13 +291,16 @@ function FieldRow({ field, onUpdate, onDelete, allModels }: FieldRowProps) {
 }
 
 // ─── Model Node ──────────────────────────────────────────────────────────────
-export function ModelNode({ id, data, selected }: NodeProps) {
+function ModelNodeInner({ id, data, selected }: NodeProps) {
     const nodeData = data as ModelNodeData;
     const { updateNodeData, nodes } = useEditorStore();
+    const collapsed = !!nodeData.collapsed;
 
-    const allModels = nodes
-        .filter((n: any) => n.type === 'modelNode')
-        .map((n: any) => (n.data as ModelNodeData).modelName);
+    const allModels = collapsed
+        ? []
+        : nodes
+            .filter((n: any) => n.type === 'modelNode')
+            .map((n: any) => (n.data as ModelNodeData).modelName);
 
     const addField = () => {
         const newField: ModelField = {
@@ -258,7 +309,7 @@ export function ModelNode({ id, data, selected }: NodeProps) {
             type: 'String',
             options: {},
         };
-        updateNodeData(id, { fields: [...nodeData.fields, newField] });
+        updateNodeData(id, { fields: [...nodeData.fields, newField], collapsed: false });
     };
 
     const updateField = (fieldId: string, patch: Partial<ModelField>) => {
@@ -273,6 +324,13 @@ export function ModelNode({ id, data, selected }: NodeProps) {
         });
     };
 
+    const toggleCollapsed = (e: React.MouseEvent) => {
+        e.stopPropagation();
+        updateNodeData(id, { collapsed: !collapsed });
+    };
+
+    const refCount = nodeData.fields.filter((f) => f.options?.ref).length;
+
     return (
         <div
             className="model-node"
@@ -282,15 +340,30 @@ export function ModelNode({ id, data, selected }: NodeProps) {
                     : '1px solid rgba(255,255,255,0.07)',
             }}
         >
-            {/* Input handle */}
+            {/* Flow handles — model → hooks / pipelines (not field-level) */}
             <Handle
                 type="target"
                 position={Position.Left}
-                style={{ background: '#6366f1', width: 10, height: 10, border: '2px solid #09090b' }}
+                id="flow-in"
+                style={{ top: 22, background: '#6366f1', width: 10, height: 10, border: '2px solid #09090b' }}
+            />
+            <Handle
+                type="source"
+                position={Position.Right}
+                id="flow-out"
+                style={{ top: 22, background: '#f59e0b', width: 10, height: 10, border: '2px solid #09090b' }}
             />
 
             {/* Header */}
             <div className="model-header">
+                <button
+                    type="button"
+                    className="collapse-btn"
+                    onClick={toggleCollapsed}
+                    title={collapsed ? 'Expand fields' : 'Collapse fields'}
+                >
+                    {collapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
+                </button>
                 <div className="model-icon">
                     <Database size={13} />
                 </div>
@@ -301,55 +374,64 @@ export function ModelNode({ id, data, selected }: NodeProps) {
                         onChange={(e) => updateNodeData(id, { modelName: e.target.value })}
                         placeholder="ModelName"
                     />
-                    <span className="model-subtitle">mongoose schema</span>
+                    <span className="model-subtitle">
+                        {collapsed
+                            ? `${nodeData.fields.length} fields${refCount ? ` · ${refCount} refs` : ''}`
+                            : 'mongoose schema'}
+                    </span>
                 </div>
-                <label className="ts-toggle" title="timestamps">
-                    <input
-                        type="checkbox"
-                        checked={!!nodeData.timestamps}
-                        onChange={(e) => updateNodeData(id, { timestamps: e.target.checked })}
-                    />
-                    <span>ts</span>
-                </label>
+                {!collapsed && (
+                    <label className="ts-toggle" title="timestamps">
+                        <input
+                            type="checkbox"
+                            checked={!!nodeData.timestamps}
+                            onChange={(e) => updateNodeData(id, { timestamps: e.target.checked })}
+                        />
+                        <span>ts</span>
+                    </label>
+                )}
             </div>
 
             {/* Field count bar */}
             <div className="field-count-bar">
                 <span>{nodeData.fields.length} fields</span>
-                <button className="add-field-btn" onClick={addField}>
-                    <Plus size={10} /> add field
-                </button>
+                {!collapsed && (
+                    <button className="add-field-btn" onClick={addField}>
+                        <Plus size={10} /> add field
+                    </button>
+                )}
             </div>
 
-            {/* Fields */}
-            <div className="fields-list">
-                {nodeData.fields.map((field) => (
-                    <FieldRow
-                        key={field.id}
-                        field={field}
-                        onUpdate={updateField}
-                        onDelete={deleteField}
-                        allModels={allModels}
-                    />
-                ))}
-            </div>
-
-            {/* Output handle */}
-            <Handle
-                type="source"
-                position={Position.Right}
-                style={{ background: '#6366f1', width: 10, height: 10, border: '2px solid #09090b' }}
-            />
+            {!collapsed && (
+                <div className="fields-list">
+                    {nodeData.fields.map((field) => (
+                        <FieldRow
+                            key={field.id}
+                            field={field}
+                            onUpdate={updateField}
+                            onDelete={deleteField}
+                            allModels={allModels}
+                        />
+                    ))}
+                </div>
+            )}
 
             <style>{`
         .model-node {
           background: rgba(9,9,11,0.97);
           border-radius: 16px;
           width: 280px;
-          overflow: hidden;
+          overflow: visible;
           box-shadow: 0 20px 60px rgba(0,0,0,0.5), 0 0 0 1px rgba(255,255,255,0.03);
           transition: border-color 0.2s;
         }
+        .collapse-btn {
+          display: flex; align-items: center; justify-content: center;
+          width: 22px; height: 22px; border-radius: 6px; flex-shrink: 0;
+          background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08);
+          color: #a1a1aa; cursor: pointer; padding: 0;
+        }
+        .collapse-btn:hover { color: #e4e4e7; background: rgba(255,255,255,0.08); }
         .model-header {
           display: flex; align-items: center; gap: 8px;
           padding: 12px 12px 8px;
@@ -394,10 +476,14 @@ export function ModelNode({ id, data, selected }: NodeProps) {
           transition: all 0.15s;
         }
         .add-field-btn:hover { background: rgba(99,102,241,0.2); }
-        .fields-list { max-height: 300px; overflow-y: auto; }
-        .fields-list::-webkit-scrollbar { width: 3px; }
-        .fields-list::-webkit-scrollbar-thumb { background: #27272a; border-radius: 2px; }
+        /* No max-height / overflow clip — keeps field handles + edges fully visible */
+        .fields-list {
+          overflow: visible;
+          padding: 0 6px;
+        }
       `}</style>
         </div>
     );
 }
+
+export const ModelNode = memo(ModelNodeInner);

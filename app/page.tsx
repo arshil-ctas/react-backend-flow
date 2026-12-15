@@ -7,12 +7,13 @@ import { ECOMMERCE_TEMPLATE } from '../templates/ecommerce';
 import {
   Layers2, Plus, Search, ShoppingCart, Clock, Trash2,
   ChevronRight, Zap, GitBranch, FileSpreadsheet,
-  Database, Star, ArrowRight, Package,
+  Database, Star, ArrowRight, Package, RefreshCw, Satellite, Route,
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { MVP_BACKEND_TEMPLATE } from '@/templates/mvp-backend';
+import { fetchLiveSchema } from '@/lib/liveSchema';
 
-const BUILTIN: SavedTemplate[] = [
+const STATIC_BUILTIN: SavedTemplate[] = [
   {
     id: 'ecommerce',
     name: 'E-Commerce Platform',
@@ -25,7 +26,7 @@ const BUILTIN: SavedTemplate[] = [
     tags: ['mongoose', 'e-commerce', 'production', 'full-stack'],
     models: ['User', 'Product', 'Category', 'Order', 'Inventory', 'Review'],
   },
-    {
+  {
     id: 'mvp-backend',
     name: 'MVP Backend',
     icon: '🚀',
@@ -37,7 +38,6 @@ const BUILTIN: SavedTemplate[] = [
     tags: MVP_BACKEND_TEMPLATE.tags,
     models: MVP_BACKEND_TEMPLATE.models,
   },
-
 ];
 
 const MODEL_COLORS: Record<string, string> = {
@@ -170,11 +170,35 @@ export default function HomePage() {
   const { savedTemplates, loadTemplate, deleteTemplate } = useEditorStore();
   const [search, setSearch] = useState('');
   const [mounted, setMounted] = useState(false);
-const router = useRouter();
+  const [liveTemplate, setLiveTemplate] = useState<SavedTemplate | null>(null);
+  const [liveLoading, setLiveLoading] = useState(true);
+  const [liveError, setLiveError] = useState<string | null>(null);
+  const router = useRouter();
 
-  useEffect(() => setMounted(true), []);
+  const loadLive = async (signal?: AbortSignal) => {
+    setLiveLoading(true);
+    setLiveError(null);
+    try {
+      const tpl = await fetchLiveSchema({ signal });
+      setLiveTemplate(tpl);
+    } catch (err) {
+      if ((err as Error).name === 'AbortError') return;
+      setLiveError((err as Error).message);
+      setLiveTemplate(null);
+    } finally {
+      setLiveLoading(false);
+    }
+  };
 
-  const allTemplates = [...BUILTIN, ...(mounted ? savedTemplates : [])];
+  useEffect(() => {
+    setMounted(true);
+    const ac = new AbortController();
+    loadLive(ac.signal);
+    return () => ac.abort();
+  }, []);
+
+  const builtin = liveTemplate ? [liveTemplate, ...STATIC_BUILTIN] : STATIC_BUILTIN;
+  const allTemplates = [...builtin, ...(mounted ? savedTemplates : [])];
   const filtered = allTemplates.filter((t) =>
     !search ||
     t.name.toLowerCase().includes(search.toLowerCase()) ||
@@ -182,10 +206,9 @@ const router = useRouter();
   );
 
   const handleOpen = (tpl: SavedTemplate) => {
-    console.log('tpl: ', tpl);
-  loadTemplate(tpl);
-  router.push(`/editor?template=${tpl.id}`);
-};
+    loadTemplate(tpl);
+    router.push(`/editor?template=${tpl.id}`);
+  };
 
 
   const features = [
@@ -228,6 +251,16 @@ const router = useRouter();
           />
         </div>
 
+        <Link href="/apis" style={{
+          display: 'flex', alignItems: 'center', gap: 5,
+          background: 'rgba(56,189,248,0.1)',
+          border: '1px solid rgba(56,189,248,0.3)',
+          color: '#38bdf8', fontSize: 11, fontWeight: 700,
+          borderRadius: 8, padding: '6px 12px', textDecoration: 'none',
+        }}>
+          API Map
+        </Link>
+
         <Link href="/editor" style={{
           display: 'flex', alignItems: 'center', gap: 5,
           background: 'linear-gradient(135deg, #6366f1, #a855f7)',
@@ -260,7 +293,7 @@ const router = useRouter();
             <p style={{ color: '#71717a', fontSize: 14, lineHeight: 1.7, maxWidth: 460, margin: '0 0 24px' }}>
               Schema nodes, hooks, control flow, and file pipelines. Wire them visually and export production-ready TypeScript.
             </p>
-            <div style={{ display: 'flex', gap: 10 }}>
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
               <Link href="/editor" style={{
                 display: 'inline-flex', alignItems: 'center', gap: 6, height: 40, padding: '0 18px',
                 background: 'linear-gradient(135deg, #6366f1, #a855f7)', color: 'white', fontSize: 12,
@@ -268,15 +301,25 @@ const router = useRouter();
               }}>
                 Start building <ArrowRight size={12} />
               </Link>
+              <Link href="/apis" style={{
+                display: 'inline-flex', alignItems: 'center', gap: 6, height: 40, padding: '0 18px',
+                background: 'rgba(56,189,248,0.12)', border: '1px solid rgba(56,189,248,0.35)',
+                color: '#38bdf8', fontSize: 12, fontWeight: 700, borderRadius: 9, textDecoration: 'none',
+              }}>
+                <Satellite size={12} /> Open API Map
+              </Link>
               <button
-                onClick={() => handleOpen(BUILTIN[0])}
+                onClick={() => handleOpen(liveTemplate ?? STATIC_BUILTIN[0])}
+                disabled={liveLoading}
                 style={{
                   display: 'inline-flex', alignItems: 'center', gap: 6, height: 40, padding: '0 18px',
                   background: 'transparent', border: '1px solid rgba(255,255,255,0.1)',
                   color: '#a1a1aa', fontSize: 12, borderRadius: 9, cursor: 'pointer',
+                  opacity: liveLoading ? 0.6 : 1,
                 }}
               >
-                <ShoppingCart size={12} /> E-commerce demo
+                {liveTemplate ? <Database size={12} /> : <ShoppingCart size={12} />}
+                {liveTemplate ? 'Open live models' : 'E-commerce demo'}
               </button>
             </div>
           </div>
@@ -298,21 +341,102 @@ const router = useRouter();
           </div>
         </div>
 
+        {/* Editors — Schema vs API */}
+        <div style={{ marginBottom: 48 }}>
+          <h2 style={{ color: '#f4f4f5', fontSize: 15, fontWeight: 700, margin: '0 0 4px', letterSpacing: '-0.02em' }}>
+            Editors
+          </h2>
+          <p style={{ color: '#52525b', fontSize: 10, margin: '0 0 14px' }}>
+            Schema canvas for models/hooks · API map for routes → mongoose methods
+          </p>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 14 }}>
+            <Link href="/editor?template=silkrute-live" style={{ textDecoration: 'none' }}>
+              <div style={{
+                background: '#0d0d10', border: '1px solid rgba(99,102,241,0.25)',
+                borderRadius: 16, padding: 18, cursor: 'pointer', height: '100%',
+                boxShadow: '0 0 0 1px rgba(99,102,241,0.06)',
+              }}>
+                <div style={{
+                  width: 32, height: 32, borderRadius: 9, marginBottom: 12,
+                  background: 'rgba(99,102,241,0.15)', border: '1px solid rgba(99,102,241,0.3)',
+                  display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#818cf8',
+                }}>
+                  <Database size={15} />
+                </div>
+                <p style={{ margin: '0 0 4px', color: '#f4f4f5', fontSize: 13, fontWeight: 700 }}>Schema Editor</p>
+                <p style={{ margin: '0 0 12px', color: '#71717a', fontSize: 11, lineHeight: 1.5 }}>
+                  Live Mongoose models, field refs, pre/post hooks &amp; plugins.
+                </p>
+                <span style={{ fontSize: 10, color: '#818cf8', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  Open schema canvas <ChevronRight size={11} />
+                </span>
+              </div>
+            </Link>
+
+            <Link href="/apis" style={{ textDecoration: 'none' }}>
+              <div style={{
+                background: '#0d0d10', border: '1px solid rgba(56,189,248,0.35)',
+                borderRadius: 16, padding: 18, cursor: 'pointer', height: '100%',
+                boxShadow: '0 0 24px rgba(56,189,248,0.08)',
+              }}>
+                <div style={{
+                  width: 32, height: 32, borderRadius: 9, marginBottom: 12,
+                  background: 'rgba(56,189,248,0.15)', border: '1px solid rgba(56,189,248,0.35)',
+                  display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#38bdf8',
+                }}>
+                  <Route size={15} />
+                </div>
+                <p style={{ margin: '0 0 4px', color: '#f4f4f5', fontSize: 13, fontWeight: 700 }}>
+                  API Map Editor
+                </p>
+                <p style={{ margin: '0 0 12px', color: '#71717a', fontSize: 11, lineHeight: 1.5 }}>
+                  AST-parsed Express routes linked to models with find / findOne / bulkWrite / …
+                </p>
+                <span style={{ fontSize: 10, color: '#38bdf8', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  Open API canvas <ChevronRight size={11} />
+                </span>
+              </div>
+            </Link>
+          </div>
+        </div>
+
         {/* Templates */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 18 }}>
           <div>
             <h2 style={{ color: '#f4f4f5', fontSize: 15, fontWeight: 700, margin: '0 0 2px', letterSpacing: '-0.02em' }}>
-              {search ? `Results for "${search}"` : 'All Templates'}
+              {search ? `Results for "${search}"` : 'Schema Templates'}
             </h2>
-            <p style={{ color: '#52525b', fontSize: 10, margin: 0 }}>{filtered.length} template{filtered.length !== 1 ? 's' : ''}</p>
+            <p style={{ color: '#52525b', fontSize: 10, margin: 0 }}>
+              {filtered.length} template{filtered.length !== 1 ? 's' : ''}
+              {liveLoading && ' · loading live schemas…'}
+              {liveError && ` · live schemas unavailable: ${liveError}`}
+              {liveTemplate && !liveLoading && ` · live: ${liveTemplate.models?.length ?? 0} models`}
+            </p>
           </div>
-          <Link href="/editor" style={{
-            display: 'flex', alignItems: 'center', gap: 5,
-            background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)',
-            color: '#71717a', fontSize: 10, borderRadius: 7, padding: '6px 12px', textDecoration: 'none',
-          }}>
-            <Plus size={10} /> Blank canvas
-          </Link>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <button
+              type="button"
+              onClick={() => loadLive()}
+              disabled={liveLoading}
+              title="Re-read Mongoose models from silkrute-be-admin"
+              style={{
+                display: 'flex', alignItems: 'center', gap: 5,
+                background: 'rgba(52,211,153,0.08)', border: '1px solid rgba(52,211,153,0.25)',
+                color: '#34d399', fontSize: 10, borderRadius: 7, padding: '6px 12px', cursor: 'pointer',
+                opacity: liveLoading ? 0.6 : 1,
+              }}
+            >
+              <RefreshCw size={10} style={{ animation: liveLoading ? 'spin 1s linear infinite' : undefined }} />
+              Refresh live
+            </button>
+            <Link href="/editor" style={{
+              display: 'flex', alignItems: 'center', gap: 5,
+              background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)',
+              color: '#71717a', fontSize: 10, borderRadius: 7, padding: '6px 12px', textDecoration: 'none',
+            }}>
+              <Plus size={10} /> Blank canvas
+            </Link>
+          </div>
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(270px, 1fr))', gap: 14 }}>

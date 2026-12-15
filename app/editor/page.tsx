@@ -11,18 +11,37 @@ import { useSearchParams } from 'next/navigation';
 import { ECOMMERCE_TEMPLATE } from '@/templates/ecommerce';
 import { SavedTemplate, useEditorStore } from '@/store/editor';
 import { MVP_BACKEND_TEMPLATE } from '@/templates/mvp-backend';
+import { fetchLiveSchema } from '@/lib/liveSchema';
 
 const BUILTIN_MAP: Record<string, typeof ECOMMERCE_TEMPLATE | any> = {
     ecommerce: ECOMMERCE_TEMPLATE,
     'mvp-backend': MVP_BACKEND_TEMPLATE,
-}; function TemplateLoader() {
+};
+
+function TemplateLoader() {
     const searchParams = useSearchParams();
     const { loadTemplate, nodes } = useEditorStore();
 
     useEffect(() => {
         const id = searchParams.get('template');
-        if (id && BUILTIN_MAP[id] && nodes.length === 0) {
+        if (!id || nodes.length > 0) return;
+
+        let cancelled = false;
+
+        (async () => {
+            // Live Silkrute models — always fetch fresh from mongoose
+            if (id === 'silkrute-live') {
+                try {
+                    const tpl = await fetchLiveSchema();
+                    if (!cancelled) loadTemplate(tpl);
+                } catch (err) {
+                    console.error('[editor] live schema load failed', err);
+                }
+                return;
+            }
+
             const tpl = BUILTIN_MAP[id];
+            if (!tpl) return;
             loadTemplate({
                 id: tpl.id,
                 name: tpl.name,
@@ -35,7 +54,11 @@ const BUILTIN_MAP: Record<string, typeof ECOMMERCE_TEMPLATE | any> = {
                 tags: tpl.tags,
                 models: tpl.models,
             });
-        }
+        })();
+
+        return () => {
+            cancelled = true;
+        };
     }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
     return null; // purely side-effect

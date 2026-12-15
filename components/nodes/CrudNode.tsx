@@ -25,7 +25,7 @@ const OP_STYLES: Record<CrudOperation, { color: string; label: string }> = {
 export function CrudNode({ id, data, selected }: NodeProps) {
     const nodeData = data as CrudNodeData;
     const { updateNodeData } = useEditorStore();
-    const style = OP_STYLES[nodeData.operation];
+    const style = OP_STYLES[nodeData.operation] ?? OP_STYLES.find;
 
     return (
         <div style={{

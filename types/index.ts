@@ -33,13 +33,17 @@ export type ModelNodeData = {
     fields: ModelField[];
     timestamps?: boolean;
     softDelete?: boolean;
+    /** Live/large graphs start collapsed for performance; expand on click. */
+    collapsed?: boolean;
 };
 
 // ─── Hook Types ─────────────────────────────────────────────────────────────
 export type HookTiming = 'pre' | 'post';
 export type HookEvent =
-    | 'save' | 'update' | 'findOneAndUpdate' | 'remove'
-    | 'validate' | 'init' | 'deleteOne' | 'insertMany';
+    | 'save' | 'update' | 'updateOne' | 'updateMany'
+    | 'findOneAndUpdate' | 'findOneAndReplace' | 'replaceOne'
+    | 'remove' | 'deleteOne' | 'deleteMany'
+    | 'validate' | 'init' | 'insertMany';
 
 export type HookAction =
     | 'hashPassword'
@@ -49,6 +53,8 @@ export type HookAction =
     | 'updateTimestamp'
     | 'validateUnique'
     | 'populateVirtuals'
+    | 'archiveOnDelete'
+    | 'syncField'
     | 'custom';
 
 export type Hook = {
@@ -61,9 +67,16 @@ export type Hook = {
     condition?: string;       // JS expression
 };
 
+export type SchemaPluginInfo = {
+    name: string;
+    options?: string;
+};
+
 export type HookNodeData = {
     hooks: Hook[];
     attachedModel?: string;   // model node id
+    /** Registered schema.plugin(...) entries (user plugins). */
+    plugins?: SchemaPluginInfo[];
 };
 
 // ─── Control Flow ───────────────────────────────────────────────────────────

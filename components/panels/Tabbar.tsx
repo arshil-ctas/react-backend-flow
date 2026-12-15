@@ -5,15 +5,18 @@ import { useEditorStore, type SavedTemplate } from '../../store/editor';
 import { ECOMMERCE_TEMPLATE } from '../../templates/ecommerce';
 import {
   X, Plus, Save, FlaskConical, ChevronDown,
-  Layers2, ShoppingCart, FileText,
+  Layers2, ShoppingCart, FileText, Database,
 } from 'lucide-react';
+import { fetchLiveSchema } from '@/lib/liveSchema';
 
 const BUILTIN_ICONS: Record<string, React.ReactNode> = {
   ecommerce: <ShoppingCart size={11} />,
+  'silkrute-live': <Database size={11} />,
 };
 
 function getTabLabel(id: string, savedTemplates: SavedTemplate[]): { label: string; icon: React.ReactNode } {
   if (id === 'ecommerce') return { label: 'E-Commerce', icon: BUILTIN_ICONS.ecommerce };
+  if (id === 'silkrute-live') return { label: 'Silkrute Live', icon: BUILTIN_ICONS['silkrute-live'] };
   const tpl = savedTemplates.find((t) => t.id === id);
   if (tpl) return { label: tpl.name, icon: <span style={{ fontSize: 12 }}>{tpl.icon}</span> };
   return { label: id, icon: <FileText size={11} /> };
@@ -32,7 +35,21 @@ export function TabBar() {
   const [saveDesc, setSaveDesc] = useState('');
   const [dropdownOpen, setDropdownOpen] = useState(false);
 
+  const [liveLoading, setLiveLoading] = useState(false);
+
   const allTemplates: SavedTemplate[] = [
+    {
+      id: 'silkrute-live',
+      name: 'Silkrute Live Models',
+      icon: '🧬',
+      description: 'Fresh Mongoose schemas from silkrute-be-admin',
+      nodes: [],
+      edges: [],
+      savedAt: 0,
+      isBuiltIn: true,
+      tags: ['live', 'mongoose'],
+      models: [],
+    },
     {
       id: 'ecommerce',
       name: 'E-Commerce Platform',
@@ -48,7 +65,25 @@ export function TabBar() {
     ...savedTemplates,
   ];
 
+  const openLive = async () => {
+    setLiveLoading(true);
+    try {
+      const tpl = await fetchLiveSchema();
+      loadTemplate(tpl);
+    } catch (err) {
+      console.error('[TabBar] live schema failed', err);
+      alert((err as Error).message || 'Failed to load live schemas');
+    } finally {
+      setLiveLoading(false);
+      setDropdownOpen(false);
+    }
+  };
+
   const handleTabClick = (id: string) => {
+    if (id === 'silkrute-live') {
+      void openLive();
+      return;
+    }
     const tpl = allTemplates.find((t) => t.id === id);
     if (tpl) loadTemplate(tpl);
     else openTab(id);
@@ -199,7 +234,11 @@ export function TabBar() {
                 {allTemplates.map((tpl) => (
                   <button
                     key={tpl.id}
-                    onClick={() => { loadTemplate(tpl); setDropdownOpen(false); }}
+                    onClick={() => {
+                      if (tpl.id === 'silkrute-live') void openLive();
+                      else { loadTemplate(tpl); setDropdownOpen(false); }
+                    }}
+                    disabled={tpl.id === 'silkrute-live' && liveLoading}
                     style={{
                       width: '100%', textAlign: 'left', background: 'none',
                       border: 'none', cursor: 'pointer', padding: '7px 8px',

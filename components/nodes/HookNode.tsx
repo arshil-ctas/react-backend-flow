@@ -4,10 +4,18 @@ import React, { useState } from 'react';
 import { Handle, Position, NodeProps } from '@xyflow/react';
 import type { HookNodeData, Hook, HookTiming, HookEvent, HookAction } from '../../types';
 import { useEditorStore } from '../../store/editor';
-import { Zap, Plus, Trash2, ChevronDown, ChevronRight } from 'lucide-react';
+import { Zap, Plus, Trash2, ChevronDown, ChevronRight, Puzzle } from 'lucide-react';
 
-const EVENTS: HookEvent[] = ['save', 'update', 'findOneAndUpdate', 'remove', 'validate', 'init', 'deleteOne', 'insertMany'];
-const ACTIONS: HookAction[] = ['hashPassword', 'generateSlug', 'autoIncrement', 'sendEmail', 'updateTimestamp', 'validateUnique', 'populateVirtuals', 'custom'];
+const EVENTS: HookEvent[] = [
+    'save', 'validate', 'init', 'insertMany',
+    'update', 'updateOne', 'updateMany', 'findOneAndUpdate', 'findOneAndReplace', 'replaceOne',
+    'remove', 'deleteOne', 'deleteMany',
+];
+const ACTIONS: HookAction[] = [
+    'hashPassword', 'generateSlug', 'autoIncrement', 'sendEmail',
+    'updateTimestamp', 'validateUnique', 'populateVirtuals',
+    'archiveOnDelete', 'syncField', 'custom',
+];
 const TIMINGS: HookTiming[] = ['pre', 'post'];
 
 const TIMING_COLORS = { pre: '#f59e0b', post: '#34d399' };
@@ -19,6 +27,8 @@ const ACTION_COLORS: Record<HookAction, string> = {
     updateTimestamp: '#4ade80',
     validateUnique: '#fbbf24',
     populateVirtuals: '#67e8f9',
+    archiveOnDelete: '#f87171',
+    syncField: '#c084fc',
     custom: '#94a3b8',
 };
 
@@ -150,33 +160,42 @@ function HookRow({ hook, onUpdate, onDelete }: {
 
 export function HookNode({ id, data, selected }: NodeProps) {
     const nodeData = data as HookNodeData;
-    const { updateNodeData } = useEditorStore();
+    const { updateNodeData, nodes } = useEditorStore();
+
+    const attachedName = (() => {
+        if (!nodeData.attachedModel) return null;
+        const m = nodes.find((n) => n.id === nodeData.attachedModel);
+        return (m?.data as { modelName?: string } | undefined)?.modelName ?? nodeData.attachedModel;
+    })();
 
     const addHook = () => {
         const newHook: Hook = {
             id: `h_${Date.now()}`,
             timing: 'pre',
             event: 'save',
-            action: 'hashPassword',
+            action: 'custom',
         };
-        updateNodeData(id, { hooks: [...nodeData.hooks, newHook] });
+        updateNodeData(id, { hooks: [...(nodeData.hooks ?? []), newHook] });
     };
 
     const updateHook = (hookId: string, patch: Partial<Hook>) => {
         updateNodeData(id, {
-            hooks: nodeData.hooks.map((h) => (h.id === hookId ? { ...h, ...patch } : h)),
+            hooks: (nodeData.hooks ?? []).map((h) => (h.id === hookId ? { ...h, ...patch } : h)),
         });
     };
 
     const deleteHook = (hookId: string) => {
-        updateNodeData(id, { hooks: nodeData.hooks.filter((h) => h.id !== hookId) });
+        updateNodeData(id, { hooks: (nodeData.hooks ?? []).filter((h) => h.id !== hookId) });
     };
+
+    const hooks = nodeData.hooks ?? [];
+    const plugins = nodeData.plugins ?? [];
 
     return (
         <div style={{
             background: 'rgba(9,9,11,0.97)',
             border: selected ? '1.5px solid rgba(245,158,11,0.6)' : '1px solid rgba(245,158,11,0.15)',
-            borderRadius: 16, width: 300, overflow: 'hidden',
+            borderRadius: 16, width: 300, overflow: 'visible',
             boxShadow: '0 20px 60px rgba(0,0,0,0.5)',
         }}>
             <Handle type="target" position={Position.Left}
@@ -197,11 +216,15 @@ export function HookNode({ id, data, selected }: NodeProps) {
                 }}>
                     <Zap size={13} />
                 </div>
-                <div style={{ flex: 1 }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
                     <p style={{ color: '#f4f4f5', fontSize: 13, fontWeight: 700, margin: 0, letterSpacing: '-0.02em' }}>
                         Hook Registry
                     </p>
-                    <p style={{ color: '#52525b', fontSize: 9, margin: 0 }}>pre · post middleware</p>
+                    <p style={{ color: '#52525b', fontSize: 9, margin: 0 }}>
+                        {attachedName
+                            ? `${attachedName} · ${hooks.length} hook${hooks.length === 1 ? '' : 's'}${plugins.length ? ` · ${plugins.length} plugin${plugins.length === 1 ? '' : 's'}` : ''}`
+                            : 'pre · post · plugins'}
+                    </p>
                 </div>
                 <button
                     onClick={addHook}
@@ -215,12 +238,47 @@ export function HookNode({ id, data, selected }: NodeProps) {
                 </button>
             </div>
 
-            {/* Hooks */}
-            <div style={{ maxHeight: 320, overflowY: 'auto' }}>
-                {nodeData.hooks.map((hook) => (
+            {/* schema.plugin(...) */}
+            {plugins.length > 0 && (
+                <div style={{
+                    padding: '8px 10px',
+                    borderBottom: '1px solid rgba(255,255,255,0.06)',
+                    background: 'rgba(168,85,247,0.05)',
+                }}>
+                    <p style={{
+                        margin: '0 0 6px', fontSize: 9, color: '#a855f7',
+                        fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase',
+                        display: 'flex', alignItems: 'center', gap: 4,
+                    }}>
+                        <Puzzle size={10} /> plugins
+                    </p>
+                    {plugins.map((pl, i) => (
+                        <div key={`${pl.name}-${i}`} style={{
+                            display: 'flex', flexDirection: 'column', gap: 2,
+                            padding: '5px 7px', marginBottom: 4, borderRadius: 6,
+                            background: 'rgba(168,85,247,0.08)',
+                            border: '1px solid rgba(168,85,247,0.2)',
+                        }}>
+                            <span style={{ color: '#e9d5ff', fontSize: 11, fontWeight: 600 }}>{pl.name}</span>
+                            {pl.options && (
+                                <span style={{
+                                    color: '#71717a', fontSize: 9, fontFamily: 'monospace',
+                                    wordBreak: 'break-all',
+                                }}>
+                                    {pl.options}
+                                </span>
+                            )}
+                        </div>
+                    ))}
+                </div>
+            )}
+
+            {/* Hooks — full height, no scroll clip (avoids dead/cut-off edges) */}
+            <div style={{ overflow: 'visible' }}>
+                {hooks.map((hook) => (
                     <HookRow key={hook.id} hook={hook} onUpdate={updateHook} onDelete={deleteHook} />
                 ))}
-                {nodeData.hooks.length === 0 && (
+                {hooks.length === 0 && plugins.length === 0 && (
                     <p style={{ padding: 16, textAlign: 'center', color: '#52525b', fontSize: 11 }}>
                         No hooks yet — click + hook
                     </p>

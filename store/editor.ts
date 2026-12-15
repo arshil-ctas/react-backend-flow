@@ -102,7 +102,14 @@ export const useEditorStore = create<EditorStore>()(
                     set((s) => ({ edges: applyEdgeChanges(changes, s.edges) })),
                 onConnect: (connection) =>
                     set((s) => ({
-                        edges: addEdge({ ...connection, animated: true, style: { stroke: '#6366f1', strokeWidth: 2 } }, s.edges),
+                        edges: addEdge({
+                            ...connection,
+                            // Preserves sourceHandle/targetHandle for field→field links
+                            type: 'smoothstep',
+                            animated: false,
+                            pathOptions: { borderRadius: 0, offset: 28 },
+                            style: { stroke: '#38bdf8', strokeWidth: 1.5 },
+                        }, s.edges),
                     })),
 
                 addNode: (type, position) => {
